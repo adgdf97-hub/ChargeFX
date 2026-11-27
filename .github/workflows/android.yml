@@ -1,0 +1,50 @@
+
+name: ChargeFX Auto Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.5'
+
+      - name: Extract ChargeFX ZIP
+        run: |
+          mkdir -p source
+          unzip -q ChargeFX.zip -d source
+
+      - name: Build APK
+        run: |
+          gradle -p source/ChargeFX assembleRelease --stacktrace
+
+      - name: Rename APK
+        run: |
+          cp source/ChargeFX/app/build/outputs/apk/release/app-release.apk ChargeFX-1.0.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChargeFX-1.0-apk
+          path: ChargeFX-1.0.apk
