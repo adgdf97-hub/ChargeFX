@@ -4,16 +4,14 @@ name: ChargeFX Auto Build
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
-      - master
+    branches: [main, master]
 
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Repository
+      - name: Checkout
         uses: actions/checkout@v4
 
       - name: Setup Java
@@ -22,38 +20,56 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Extract ChargeFX ZIP
+      - name: Find and Extract ZIP
         shell: bash
         run: |
           mkdir -p source
 
-          if [ -f ChargeFX.zip ]; then
-            unzip -oq ChargeFX.zip -d source
-          else
-            echo "ERROR: ChargeFX.zip not found!"
+          ZIP=$(find . -maxdepth 1 -type f -iname '*.zip' \
+            -printf '%p\n' | sort | head -n 1)
+
+          if [ -z "$ZIP" ]; then
+            echo "ERROR: No ZIP file found in repository!"
+            ls -la
             exit 1
           fi
 
-      - name: Locate Android Project
+          echo "Found: $ZIP"
+          unzip -oq "$ZIP" -d source
+
+          for i in 1 2 3; do
+            NESTED=$(find source -type f -iname '*.zip' | head -n 1)
+            if [ -z "$NESTED" ]; then
+              break
+            fi
+
+            echo "Extracting nested archive: $NESTED"
+            unzip -oq "$NESTED" -d source/unpacked_$i
+            rm "$NESTED"
+          done
+
+      - name: Locate Project
         shell: bash
         run: |
-          PROJECT_FILE=$(find source -name settings.gradle.kts -o -name settings.gradle | head -n 1)
+          PROJECT_FILE=$(find source \
+            \( -name settings.gradle.kts -o -name settings.gradle \) \
+            -print -quit)
 
           if [ -z "$PROJECT_FILE" ]; then
             echo "ERROR: Android project not found!"
-            find source -maxdepth 3 -type f
+            find source -maxdepth 4 -type f
             exit 1
           fi
 
           PROJECT_DIR=$(dirname "$PROJECT_FILE")
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-          echo "Project found: $PROJECT_DIR"
+          echo "Found project: $PROJECT_DIR"
 
       - name: Install Android SDK
-        shell: bash
         run: |
-          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" \
+            -name sdkmanager -type f | head -n 1)
 
           yes | "$SDKMANAGER" --licenses || true
 
@@ -66,24 +82,24 @@ jobs:
         with:
           gradle-version: '8.5'
 
-      - name: Build ChargeFX APK
-        shell: bash
+      - name: Build APK
         run: |
           gradle -p "$PROJECT_DIR" assembleDebug --stacktrace
 
       - name: Find APK
         shell: bash
         run: |
-          APK=$(find "$PROJECT_DIR/app/build/outputs/apk" -name '*.apk' -print -quit)
+          APK=$(find "$PROJECT_DIR/app/build/outputs/apk" \
+            -name '*.apk' -print -quit)
 
           if [ -z "$APK" ]; then
-            echo "ERROR: APK was not generated!"
+            echo "APK not generated!"
             exit 1
           fi
 
           cp "$APK" ChargeFX-1.0.apk
 
-      - name: Upload ChargeFX APK
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: ChargeFX-1.0-apk
