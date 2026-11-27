@@ -4,16 +4,14 @@ name: ChargeFX Auto Build
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
-      - master
+    branches: [main, master]
 
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Repository
+      - name: Checkout
         uses: actions/checkout@v4
 
       - name: Setup Java
@@ -22,26 +20,48 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Extract Project
+        shell: bash
+        run: |
+          mkdir -p source
+          if [ -f ChargeFX.zip ]; then
+            unzip -oq ChargeFX.zip -d source
+          else
+            cp -R . source/repo
+          fi
+
+      - name: Locate Android Project
+        shell: bash
+        run: |
+          PROJECT_DIR=$(find source -name settings.gradle.kts -print -quit | xargs dirname)
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "Android project not found"
+            exit 1
+          fi
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Project found: $PROJECT_DIR"
+
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)
+          yes | "$SDKMANAGER" --licenses
+          "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.5'
 
-      - name: Extract ChargeFX ZIP
-        run: |
-          mkdir -p source
-          unzip -q ChargeFX.zip -d source
-
       - name: Build APK
         run: |
-          gradle -p source/ChargeFX assembleRelease --stacktrace
+          gradle -p "$PROJECT_DIR" assembleRelease --stacktrace
 
-      - name: Rename APK
+      - name: Prepare APK
         run: |
-          cp source/ChargeFX/app/build/outputs/apk/release/app-release.apk ChargeFX-1.0.apk
+          APK=$(find "$PROJECT_DIR/app/build/outputs/apk/release" -name '*.apk' -print -quit)
+          test -n "$APK"
+          cp "$APK" ChargeFX-1.0.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
